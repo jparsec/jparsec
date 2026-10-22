@@ -207,9 +207,9 @@ abstract class ParseContext {
   final ParseTree buildErrorParseTree() {
     // The current node is partially done because there was an error.
     // So orphanize it. But at the same time, all ancestor nodes should have their endIndex set to
-    // where we are now.
+    // the error location. The current input position may have been backtracked since the error.
     if (currentErrorNode == null) return null;
-    return currentErrorNode.orphanize().freeze(getIndex()).toParseTree();
+    return currentErrorNode.orphanize().freeze(errorIndex()).toParseTree();
   }
   
   /** Only called when rendering the error in {@link ParserException}. */

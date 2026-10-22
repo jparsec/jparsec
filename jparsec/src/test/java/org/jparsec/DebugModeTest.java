@@ -28,6 +28,73 @@ import static org.junit.Assert.*;
 public class DebugModeTest {
 
   @Test
+  public void tokenLevelErrorTreeUsesErrorLocationAfterBacktracking() {
+    Terminals terms = Terminals.operators("?").words(Scanners.IDENTIFIER).keywords("key").build();
+    Parser<?> parser = Terminals.Identifier.PARSER.next(Parsers.or(
+        Terminals.Identifier.PARSER, terms.token("key").label("inner")).label("outer"))
+        .many().from(terms.tokenizer(), Scanners.WHITESPACES);
+    for (String input : asList("A ?", "LongName ?", "A")) {
+      assertErrorTreeAtReportedLocation(parser, input, true);
+    }
+  }
+
+  @Test
+  public void debugModeUsesErrorLocationAfterBacktracking() {
+    Parser<?> parser = Scanners.isChar('a')
+        .next(Scanners.isChar('b').label("inner").label("outer")).many();
+    assertErrorTreeAtReportedLocation(parser, "ac", false);
+    assertErrorTreeAtReportedLocation(parser, "a", false);
+  }
+
+  @Test
+  public void backtrackingErrorTreePreservesCompletedSiblings() {
+    Parser<?> parser = Scanners.isChar('a')
+        .next(Scanners.isChar('b').label("inner").label("outer")).label("pair").many();
+    ParserException error = assertErrorTreeAtReportedLocation(parser, "abac", true);
+    List<ParseTree> children = error.getParseTree().getChildren();
+    assertEquals(2, children.size());
+    assertEquals("pair", children.get(0).getName());
+    assertEquals(0, children.get(0).getBeginIndex());
+    assertEquals(2, children.get(0).getEndIndex());
+    assertEquals(2, children.get(1).getBeginIndex());
+    assertEquals(3, children.get(1).getEndIndex());
+  }
+
+  private static ParserException assertErrorTreeAtReportedLocation(
+      Parser<?> parser, String input, boolean parseTree) {
+    ParserException expected;
+    try {
+      parser.parse(input);
+      throw new AssertionError("Expected a parse error");
+    } catch (ParserException e) {
+      expected = e;
+    }
+    try {
+      if (parseTree) {
+        parser.parseTree(input);
+      } else {
+        parser.parse(input, Parser.Mode.DEBUG);
+      }
+      throw new AssertionError("Expected a parse error");
+    } catch (ParserException e) {
+      assertEquals(expected.getMessage(), e.getMessage());
+      assertNotNull(e.getParseTree());
+      assertEquals(expected.getErrorDetails().getIndex(), e.getParseTree().getEndIndex());
+      assertValidNodeRanges(e.getParseTree());
+      return e;
+    }
+  }
+
+  private static void assertValidNodeRanges(ParseTree node) {
+    assertTrue(node.getBeginIndex() <= node.getEndIndex());
+    for (ParseTree child : node.getChildren()) {
+      assertTrue(node.getBeginIndex() <= child.getBeginIndex());
+      assertTrue(child.getEndIndex() <= node.getEndIndex());
+      assertValidNodeRanges(child);
+    }
+  }
+
+  @Test
   public void runtimeExceptionPopulatesErrorParseTree() {
     Parser<?> parser = Scanners.string("hello").source().label("word")
         .map(from -> {
